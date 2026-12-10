@@ -1,6 +1,7 @@
 import os
 import requests
 import streamlit as st
+from modules.news_classifier import classify_news
 
 BASE_URL = "https://api.marketaux.com/v1/news/all"
 
@@ -13,7 +14,7 @@ def get_api_token():
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_news(search_term="gold OR Federal Reserve OR inflation", limit=15):
+def fetch_news(search_term="gold OR Federal Reserve OR inflation OR war OR geopolitics OR NVIDIA OR artificial intelligence OR oil OR energy OR tariffs OR recession OR bitcoin OR stock market", limit=50):
     token = get_api_token()
 
     if not token:
@@ -25,7 +26,7 @@ def fetch_news(search_term="gold OR Federal Reserve OR inflation", limit=15):
 
     params = {
         "api_token": token,
-        "search": search_term,
+        "search": "NVIDIA OR war OR bitcoin OR oil OR economy OR gold OR Federal Reserve OR inflation OR tariffs OR recession OR geopolitics OR artificial intelligence OR energy",
         "language": "en",
         "limit": limit
     }
@@ -56,6 +57,8 @@ def fetch_news(search_term="gold OR Federal Reserve OR inflation", limit=15):
                 "url": item.get("url"),
                 "entities": item.get("entities", [])
             })
+
+            articles[-1]["categories"] = classify_news(articles[-1])
 
         return {
             "success": True,

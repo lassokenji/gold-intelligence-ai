@@ -39,7 +39,7 @@ def get_news():
 
     params = {
         "api_token": token,
-        "search": "gold OR Federal Reserve OR inflation",
+        "search": "NVIDIA OR war OR bitcoin OR oil OR economy OR gold OR Federal Reserve OR inflation OR tariffs OR recession OR geopolitics OR artificial intelligence OR energy",
         "language": "en",
         "limit": 15
     }
