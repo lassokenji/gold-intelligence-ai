@@ -1,88 +1,85 @@
-import os
+
 import requests
 import streamlit as st
+import xml.etree.ElementTree as ET
 from modules.news_classifier import classify_news
 
-BASE_URL = "https://api.marketaux.com/v1/news/all"
+BASE_URL = "https://news.google.com/rss/search"
 
-
-def get_api_token():
-    return (
-        os.getenv("MARKETAUX_API_TOKEN")
-        or st.secrets.get("MARKETAUX_API_TOKEN", "")
-    )
+SEARCH_CATEGORIES = {
+    "GOLD & METALS": "gold OR silver OR bullion",
+    "FED & INTEREST RATES": "Federal Reserve OR Fed OR interest rates OR Powell",
+    "GEOPOLITICS & WAR": "war OR geopolitics OR sanctions",
+    "TECHNOLOGY & AI": "NVIDIA OR artificial intelligence OR semiconductors",
+    "ENERGY & OIL": "oil OR crude oil OR OPEC OR energy",
+    "CRYPTO & DIGITAL ASSETS": "bitcoin OR cryptocurrency OR crypto",
+    "GLOBAL ECONOMY & TRADE": "global economy OR tariffs OR recession OR trade",
+    "EMPLOYMENT & INFLATION": "inflation OR employment OR payrolls OR unemployment"
+}
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_news(search_term="gold OR Federal Reserve OR inflation OR war OR geopolitics OR NVIDIA OR artificial intelligence OR oil OR energy OR tariffs OR recession OR bitcoin OR stock market", limit=50):
-    token = get_api_token()
+def fetch_news(search_term=None, limit=15):
 
-    if not token:
-        return {
-            "success": False,
-            "error": "Marketaux API token not configured.",
-            "articles": []
+    articles_by_id = {}
+    errors = []
+
+    for category, query in SEARCH_CATEGORIES.items():
+
+        params = {
+            "q": f"{query} when:1d",
+            "hl": "en-US",
+            "gl": "US",
+            "ceid": "US:en"
         }
 
-    params = {
-        "api_token": token,
-        "search": "NVIDIA OR war OR bitcoin OR oil OR economy OR gold OR Federal Reserve OR inflation OR tariffs OR recession OR geopolitics OR artificial intelligence OR energy",
-        "language": "en",
-        "limit": limit
+        try:
+            response = requests.get(
+                BASE_URL,
+                params=params,
+                timeout=20,
+                headers={"User-Agent": "Mozilla/5.0"}
+            )
+
+            response.raise_for_status()
+
+            root = ET.fromstring(response.content)
+
+            for item in root.findall(".//item")[:limit]:
+
+                title = item.findtext("title", "Untitled")
+                link = item.findtext("link", "")
+                description = item.findtext("description", "")
+
+                article_id = link or title
+
+                if article_id in articles_by_id:
+                    continue
+
+                article = {
+                    "uuid": article_id,
+                    "title": title,
+                    "description": description,
+                    "source": (
+                        item.findtext("source")
+                        or "Google News"
+                    ),
+                    "published_at": item.findtext("pubDate"),
+                    "url": link,
+                    "entities": []
+                }
+
+                article["categories"] = classify_news(article)
+
+                articles_by_id[article_id] = article
+
+        except Exception as error:
+            errors.append(f"{category}: {error}")
+
+    articles = list(articles_by_id.values())
+
+    return {
+        "success": True,
+        "error": "; ".join(errors) if errors else None,
+        "articles": articles
     }
-
-    try:
-        response = requests.get(
-            BASE_URL,
-            params=params,
-            timeout=20
-        )
-
-        response.raise_for_status()
-        result = response.json()
-
-        articles = []
-
-        for item in result.get("data", []):
-            articles.append({
-                "uuid": item.get("uuid"),
-                "title": item.get("title", "Untitled"),
-                "description": (
-                    item.get("description")
-                    or item.get("snippet")
-                    or "No description available."
-                ),
-                "source": item.get("source", "Unknown"),
-                "published_at": item.get("published_at"),
-                "url": item.get("url"),
-                "entities": item.get("entities", [])
-            })
-
-            articles[-1]["categories"] = classify_news(articles[-1])
-
-        return {
-            "success": True,
-            "error": None,
-            "articles": articles
-        }
-
-    except requests.exceptions.HTTPError as error:
-        return {
-            "success": False,
-            "error": f"Marketaux HTTP error: {error}",
-            "articles": []
-        }
-
-    except requests.exceptions.RequestException as error:
-        return {
-            "success": False,
-            "error": f"Connection error: {error}",
-            "articles": []
-        }
-
-    except ValueError:
-        return {
-            "success": False,
-            "error": "Invalid API response.",
-            "articles": []
-        }
